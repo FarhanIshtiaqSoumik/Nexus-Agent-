@@ -20,6 +20,7 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -193,8 +194,10 @@ private fun CairnRoutesGraph(
 
             composable<CairnRoute.Chat> { entry ->
                 val route = entry.toRoute<CairnRoute.Chat>()
-                if (!route.conversationId.isNullOrBlank()) {
-                    chatViewModel.selectConversation(route.conversationId)
+                LaunchedEffect(route.conversationId) {
+                    if (!route.conversationId.isNullOrBlank()) {
+                        chatViewModel.selectConversation(route.conversationId)
+                    }
                 }
                 ChatScreen(
                     viewModel = chatViewModel,

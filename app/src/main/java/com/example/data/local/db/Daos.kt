@@ -4,7 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.Update
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -34,11 +34,14 @@ interface ConversationDao {
     )
     fun searchConversations(query: String): Flow<List<ConversationEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(conversation: ConversationEntity)
 
     @Query("UPDATE conversations SET draftInputText = :draft, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateDraft(id: String, draft: String, updatedAt: Long)
+
+    @Query("UPDATE conversations SET activeProviderId = NULL, activeModelId = NULL WHERE activeProviderId = :providerId")
+    suspend fun clearActiveProvider(providerId: String)
 
     @Query("DELETE FROM conversations WHERE id = :id")
     suspend fun deleteById(id: String)
@@ -61,7 +64,7 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE status IN ('SENDING', 'STREAMING')")
     suspend fun getInFlightMessages(): List<MessageEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(message: MessageEntity)
 
     @Query("DELETE FROM messages WHERE id = :id")
@@ -82,14 +85,17 @@ interface ProviderModelDao {
     @Query("SELECT * FROM provider_models WHERE providerId = :providerId AND modelId = :modelId LIMIT 1")
     suspend fun getModel(providerId: String, modelId: String): ProviderModelEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(models: List<ProviderModelEntity>)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(model: ProviderModelEntity)
 
     @Query("UPDATE provider_models SET isFavorite = :favorite WHERE id = :id")
     suspend fun setFavorite(id: String, favorite: Boolean)
+
+    @Query("DELETE FROM provider_models WHERE id = :id")
+    suspend fun deleteById(id: String)
 
     @Query("DELETE FROM provider_models WHERE providerId = :providerId AND isManual = 0")
     suspend fun clearDiscoveredForProvider(providerId: String)
@@ -106,7 +112,7 @@ interface ProviderStatusDao {
     @Query("SELECT * FROM provider_statuses WHERE providerId = :providerId")
     suspend fun get(providerId: String): ProviderStatusEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(status: ProviderStatusEntity)
 
     @Query("DELETE FROM provider_statuses")
@@ -124,7 +130,7 @@ interface MemoryDao {
     @Query("SELECT * FROM memory_items WHERE status = 'APPROVED'")
     suspend fun getApprovedMemories(): List<MemoryItemEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(item: MemoryItemEntity)
 
     @Query("DELETE FROM memory_items WHERE id = :id")
@@ -142,7 +148,7 @@ interface AuthorizedFileDao {
     @Query("SELECT * FROM authorized_files WHERE uriString = :uriString")
     suspend fun get(uriString: String): AuthorizedFileEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(file: AuthorizedFileEntity)
 
     @Query("DELETE FROM authorized_files WHERE uriString = :uriString")
@@ -163,7 +169,7 @@ interface ScheduledTaskDao {
     @Query("SELECT * FROM scheduled_tasks WHERE id = :id")
     suspend fun getTask(id: String): ScheduledTaskEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(task: ScheduledTaskEntity)
 
     @Query("DELETE FROM scheduled_tasks WHERE id = :id")
@@ -184,7 +190,7 @@ interface ScheduledTaskDao {
     @Query("SELECT * FROM email_draft_mappings WHERE taskId = :taskId AND messageId = :messageId LIMIT 1")
     suspend fun getEmailMapping(taskId: String, messageId: String): EmailDraftMappingEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertEmailMapping(mapping: EmailDraftMappingEntity)
 }
 
@@ -232,7 +238,7 @@ interface ConnectorStateDao {
     @Query("SELECT * FROM connector_states WHERE connectorId = :connectorId")
     suspend fun get(connectorId: String): ConnectorStateEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(state: ConnectorStateEntity)
 
     @Query("DELETE FROM connector_states")

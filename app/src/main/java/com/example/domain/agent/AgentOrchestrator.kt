@@ -405,9 +405,14 @@ class AgentOrchestrator(
                 MessageStatus.COMPLETED
             }
 
+            val fallbackContent = if (toolRecords.isNotEmpty()) {
+                "Completed tool actions."
+            } else {
+                "(The model returned an empty response.)"
+            }
             messageDao.upsert(
                 assistantPlaceholder.copy(
-                    content = finalAssistantText.ifBlank { "Completed tool actions." },
+                    content = finalAssistantText.ifBlank { fallbackContent },
                     status = finalStatus.name,
                     inputTokens = finalIn,
                     outputTokens = finalOut,
@@ -806,7 +811,7 @@ class AgentOrchestrator(
                 secondaryPreviewLabel = "Subject",
                 secondaryPreviewValue = subject,
                 editablePrimary = true,
-                warningNote = "This saves a draft in Gmail. Cairn will never send it automatically."
+                warningNote = "This saves a draft in Gmail. Agenty will never send it automatically."
             )
         )
 

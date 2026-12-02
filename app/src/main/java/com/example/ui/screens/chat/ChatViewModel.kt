@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.core.error.AppResult
 import com.example.core.security.SecretRedactor
 import com.example.data.local.db.ConversationEntity
 import com.example.data.local.db.MessageEntity
@@ -59,6 +60,12 @@ class ChatViewModel(
 
     private val _pendingModelSwitch = MutableStateFlow<Pair<ProviderModelEntity, ModelSwitchWarning>?>(null)
     val pendingModelSwitch: StateFlow<Pair<ProviderModelEntity, ModelSwitchWarning>?> = _pendingModelSwitch.asStateFlow()
+
+    private val _testingModelIds = MutableStateFlow<Set<String>>(emptySet())
+    val testingModelIds: StateFlow<Set<String>> = _testingModelIds.asStateFlow()
+
+    private val _modelPickerFeedback = MutableStateFlow<Pair<String, Boolean>?>(null)
+    val modelPickerFeedback: StateFlow<Pair<String, Boolean>?> = _modelPickerFeedback.asStateFlow()
 
     private var activeTurnJob: Job? = null
 
@@ -311,21 +318,91 @@ class ChatViewModel(
         }
     }
 
+    fun hasProviderKey(providerId: ProviderId): Boolean = container.providerGateway.hasKey(providerId)
+
+    fun dismissModelPickerFeedback() {
+        _modelPickerFeedback.value = null
+    }
+
     fun toggleFavoriteModel(model: ProviderModelEntity) {
         viewModelScope.launch { container.providerGateway.toggleFavorite(model) }
     }
 
     fun testModel(model: ProviderModelEntity) {
         val pid = runCatching { ProviderId.valueOf(model.providerId) }.getOrNull() ?: return
-        viewModelScope.launch { container.providerGateway.testSingleModel(pid, model.modelId) }
+        if (_testingModelIds.value.contains(model.id)) return
+        viewModelScope.launch {
+            _testingModelIds.value = _testingModelIds.value + model.id
+            _modelPickerFeedback.value = null
+            try {
+                when (val res = container.providerGateway.testSingleModel(pid, model.modelId)) {
+                    is AppResult.Success -> {
+                        _modelPickerFeedback.value = "${model.modelId} verified: ${res.value.sampleReply}" to false
+                    }
+                    is AppResult.Failure -> {
+                        _modelPickerFeedback.value = "${model.modelId}: ${res.error.message}" to true
+                    }
+                }
+            } finally {
+                _testingModelIds.value = _testingModelIds.value - model.id
+            }
+        }
     }
 
-    fun addManualModel(providerId: ProviderId, modelId: String) {
-        viewModelScope.launch { container.providerGateway.addManualModel(providerId, modelId) }
+    fun addManualModel(providerId: ProviderId, modelId: String, testAfterAdd: Boolean = false) {
+        val clean = modelId.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val entity = container.providerGateway.addManualModel(providerId, clean) ?: return@launch
+            if (testAfterAdd) {
+                testModel(entity)
+            } else {
+                _modelPickerFeedback.value = "Added ${entity.modelId} (${providerId.displayName})." to false
+            }
+        }
+    }
+
+    fun deleteModel(model: ProviderModelEntity) {
+        viewModelScope.launch {
+            container.providerGateway.deleteModel(model.id)
+            val prefs = container.preferencesRepository.current()
+            if (prefs.defaultProviderId == model.providerId && prefs.defaultModelId == model.modelId) {
+                container.preferencesRepository.setDefaultModel(null, null)
+            }
+            val convo = currentConversation.value
+            if (convo != null && convo.activeProviderId == model.providerId && convo.activeModelId == model.modelId) {
+                db.conversationDao().upsert(
+                    convo.copy(activeProviderId = null, activeModelId = null, updatedAt = System.currentTimeMillis())
+                )
+            }
+            _modelPickerFeedback.value = "Removed ${model.modelId}." to false
+        }
+    }
+
+    fun deleteProvider(providerId: ProviderId) {
+        viewModelScope.launch {
+            container.providerGateway.deleteKey(providerId)
+            db.conversationDao().clearActiveProvider(providerId.name)
+            val prefs = container.preferencesRepository.current()
+            if (prefs.defaultProviderId == providerId.name) {
+                container.preferencesRepository.setDefaultModel(null, null)
+            }
+            _modelPickerFeedback.value = "Deleted ${providerId.displayName} and its models." to false
+        }
     }
 
     fun refreshProviderCatalog(providerId: ProviderId) {
-        viewModelScope.launch { container.providerGateway.refreshCatalog(providerId) }
+        viewModelScope.launch {
+            _modelPickerFeedback.value = null
+            when (val res = container.providerGateway.refreshCatalog(providerId)) {
+                is AppResult.Success -> {
+                    _modelPickerFeedback.value = "Refreshed ${providerId.displayName} (${res.value.size} models)." to false
+                }
+                is AppResult.Failure -> {
+                    _modelPickerFeedback.value = "${providerId.displayName}: ${res.error.message}" to true
+                }
+            }
+        }
     }
 
     class Factory(

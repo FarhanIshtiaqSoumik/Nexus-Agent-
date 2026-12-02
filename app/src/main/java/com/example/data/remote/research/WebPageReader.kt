@@ -58,7 +58,7 @@ class WebPageReader(
                 val req = Request.Builder()
                     .url(currentUrl)
                     .get()
-                    .header("User-Agent", "CairnAndroidAgent/1.0 (+https://developer.android.com)")
+                    .header("User-Agent", "AgentyAndroidAgent/1.0 (+https://developer.android.com)")
                     .header("Accept", "text/html, text/plain, text/markdown, application/xhtml+xml;q=0.9")
                     .build()
 

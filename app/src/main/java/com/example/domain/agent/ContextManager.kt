@@ -37,7 +37,7 @@ class ContextManager(
         attachedFileSummary: String?,
         researchEnabled: Boolean,
     ): String = buildString {
-        appendLine("You are Cairn, a direct, constructive, evidence-first personal AI assistant running on the user's Android device.")
+        appendLine("You are Agenty, a direct, constructive, evidence-first personal AI assistant running on the user's Android device.")
         if (userDisplayName.isNotBlank()) {
             appendLine("User name: $userDisplayName")
         }

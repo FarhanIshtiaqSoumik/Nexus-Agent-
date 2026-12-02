@@ -132,7 +132,7 @@ fun UsageScreen(
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
-                            "Counts reflect turns initiated in Cairn only. Estimated costs use cached catalog pricing when providers omit exact per-call cost.",
+                            "Counts reflect turns initiated in Agenty only. Estimated costs use cached catalog pricing when providers omit exact per-call cost.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -234,7 +234,7 @@ fun UsageScreen(
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Local App Budget Safeguards", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Blocks new turns inside Cairn once reached. Does not limit other apps sharing your API key.",
+                            "Blocks new turns inside Agenty once reached. Does not limit other apps sharing your API key.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

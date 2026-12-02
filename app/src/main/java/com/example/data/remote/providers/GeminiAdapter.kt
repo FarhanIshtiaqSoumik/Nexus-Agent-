@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -120,6 +121,15 @@ class GeminiAdapter(
 
     override suspend fun testModel(apiKey: String, modelId: String): AppResult<ModelTestResult> =
         withContext(Dispatchers.IO) {
+            val cleanModel = modelId.trim().removePrefix("models/").trim()
+            if (cleanModel.isEmpty() || cleanModel.contains(Regex("\\s"))) {
+                return@withContext AppResult.Failure(
+                    AppError.from(
+                        AppErrorCode.PROVIDER_MODEL_UNAVAILABLE,
+                        overrideMessage = "Invalid Gemini model ID \"$modelId\"."
+                    )
+                )
+            }
             runCatching {
                 val payload = buildJsonObject {
                     put("contents", buildJsonArray {
@@ -131,12 +141,10 @@ class GeminiAdapter(
                         })
                     })
                     put("generationConfig", buildJsonObject {
-                        put("maxOutputTokens", 16)
-                        put("temperature", 0.0)
+                        put("maxOutputTokens", 128)
                     })
                 }.toString()
 
-                val cleanModel = modelId.removePrefix("models/")
                 val req = Request.Builder()
                     .url("${baseUrl.trimEnd('/')}/models/$cleanModel:generateContent")
                     .post(payload.toRequestBody(JSON_MEDIA))
@@ -152,17 +160,22 @@ class GeminiAdapter(
                         )
                     }
                     val root = json.parseToJsonElement(bodyStr).jsonObject
-                    val reply = root["candidates"]?.jsonArray?.firstOrNull()
+                    val parts = root["candidates"]?.jsonArray?.firstOrNull()
                         ?.jsonObject?.get("content")?.jsonObject?.get("parts")?.jsonArray
-                        ?.firstOrNull()?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull ?: "OK"
+                    val reply = parts
+                        ?.mapNotNull { (it.jsonObject["text"] as? JsonPrimitive)?.contentOrNull }
+                        ?.joinToString("")
+                        ?.trim()
+                        ?.ifBlank { null }
+                        ?: "OK"
                     val usage = root["usageMetadata"]?.jsonObject
                     AppResult.Success(
                         ModelTestResult(
                             modelId = cleanModel,
                             verifiedAtEpochMs = System.currentTimeMillis(),
-                            sampleReply = reply.trim().take(80),
-                            inputTokens = usage?.get("promptTokenCount")?.jsonPrimitive?.intOrNull,
-                            outputTokens = usage?.get("candidatesTokenCount")?.jsonPrimitive?.intOrNull,
+                            sampleReply = reply.take(80),
+                            inputTokens = (usage?.get("promptTokenCount") as? JsonPrimitive)?.intOrNull,
+                            outputTokens = (usage?.get("candidatesTokenCount") as? JsonPrimitive)?.intOrNull,
                         )
                     )
                 }

@@ -3,10 +3,12 @@ package com.example
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
@@ -19,10 +21,14 @@ import com.example.data.local.db.MessageEntity
 import com.example.data.local.db.MessageRole
 import com.example.data.local.db.MessageStatus
 import com.example.data.local.db.MissedRunPolicy
+import com.example.data.local.db.ProviderId
+import com.example.data.local.db.ProviderModelEntity
+import com.example.data.local.db.ProviderStatusEntity
 import com.example.data.local.db.ScheduledTaskEntity
 import com.example.data.local.db.ScheduledTaskStatus
 import com.example.data.local.db.TaskRecurrence
 import com.example.domain.scheduler.TaskScheduler
+import com.example.ui.components.ModelPickerSheet
 import com.example.ui.screens.onboarding.OnboardingScreen
 import com.example.ui.theme.CairnTheme
 import kotlinx.coroutines.test.runTest
@@ -64,8 +70,48 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `app name string is Cairn`() {
-        assertEquals("Cairn", context.getString(R.string.app_name))
+    fun `app name string is Agenty`() {
+        assertEquals("Agenty", context.getString(R.string.app_name))
+    }
+
+    @Test
+    fun `conversation upsert preserves existing messages without triggering cascade delete`() = runTest {
+        val now = System.currentTimeMillis()
+        val convo = ConversationEntity(
+            id = "c_persist",
+            title = "New chat",
+            createdAt = now,
+            updatedAt = now
+        )
+        db.conversationDao().upsert(convo)
+        db.messageDao().upsert(
+            MessageEntity(
+                id = "m_user",
+                conversationId = "c_persist",
+                role = MessageRole.USER.name,
+                content = "Hello Agenty",
+                status = MessageStatus.COMPLETED.name,
+                createdAt = now + 1
+            )
+        )
+        db.messageDao().upsert(
+            MessageEntity(
+                id = "m_assistant",
+                conversationId = "c_persist",
+                role = MessageRole.ASSISTANT.name,
+                content = "Hi! How can I help?",
+                status = MessageStatus.COMPLETED.name,
+                createdAt = now + 2
+            )
+        )
+
+        // Updating parent conversation title and updatedAt must NOT cascade-delete child messages.
+        db.conversationDao().upsert(convo.copy(title = "Hello Agenty", updatedAt = now + 100))
+
+        val surviving = db.messageDao().getMessages("c_persist")
+        assertEquals(2, surviving.size)
+        assertEquals("Hello Agenty", surviving[0].content)
+        assertEquals("Hi! How can I help?", surviving[1].content)
     }
 
     @Test
@@ -84,7 +130,7 @@ class ExampleRobolectricTest {
                 id = "m1",
                 conversationId = "c1",
                 role = MessageRole.USER.name,
-                content = "Hello Cairn",
+                content = "Hello Agenty",
                 status = MessageStatus.COMPLETED.name,
                 createdAt = now
             )
@@ -136,12 +182,53 @@ class ExampleRobolectricTest {
             }
         }
 
-        composeRule.onNodeWithText("Welcome to Cairn").assertIsDisplayed()
+        composeRule.onNodeWithText("Welcome to Agenty").assertIsDisplayed()
         composeRule.onNodeWithText("Stored on your phone").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Provider keys ≠ Google account access").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("onboarding_next_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Connect an AI Provider").assertIsDisplayed()
         assertTrue(!finished)
+    }
+
+    @Test
+    fun `long pressing provider header in ModelPickerSheet deletes provider after confirmation`() {
+        var deletedProvider: ProviderId? = null
+        val now = System.currentTimeMillis()
+        val sampleModel = ProviderModelEntity(
+            id = "GROQ::llama-3.3-70b-versatile",
+            providerId = ProviderId.GROQ.name,
+            modelId = "llama-3.3-70b-versatile",
+            displayName = "Llama 3.3 70B",
+            fetchedAt = now
+        )
+        composeRule.setContent {
+            CairnTheme {
+                ModelPickerSheet(
+                    models = listOf(sampleModel),
+                    statuses = listOf(ProviderStatusEntity(ProviderId.GROQ.name, isConnected = true)),
+                    activeProviderId = ProviderId.GROQ.name,
+                    activeModelId = sampleModel.modelId,
+                    toolInProgress = false,
+                    configuredProviders = setOf(ProviderId.GROQ),
+                    onSelectModel = {},
+                    onToggleFavorite = {},
+                    onTestSingleModel = {},
+                    onAddManualModel = { _, _, _ -> },
+                    onDeleteProvider = { deletedProvider = it },
+                    onRefreshCatalog = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("provider_header_groq").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("provider_menu_delete_groq").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("confirm_delete_provider_button").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(ProviderId.GROQ, deletedProvider)
     }
 }

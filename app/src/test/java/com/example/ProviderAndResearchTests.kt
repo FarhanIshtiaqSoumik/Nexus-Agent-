@@ -274,4 +274,64 @@ class ProviderAndResearchTests {
         assertTrue(diff.any { it.type == DiffLineType.REMOVED && it.text == "oldLine" })
         assertTrue(diff.any { it.type == DiffLineType.ADDED && it.text == "newLine" })
     }
+
+    @Test
+    fun `manual model add test and provider deletion behave cleanly`() = runTest {
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            context,
+            com.example.data.local.db.CairnDatabase::class.java
+        ).allowMainThreadQueries().build()
+
+        val vault = SecretVault(context, testCipherEngine)
+        vault.clearAll()
+        val gateway = com.example.data.remote.providers.ProviderGateway(
+            secretVault = vault,
+            modelDao = db.providerModelDao(),
+            statusDao = db.providerStatusDao(),
+            connectivityChecker = object : com.example.core.util.ConnectivityChecker {
+                override val isOnline: kotlinx.coroutines.flow.StateFlow<Boolean> =
+                    kotlinx.coroutines.flow.MutableStateFlow(true)
+                override fun isCurrentlyOnline(): Boolean = true
+            },
+            adapters = mapOf(
+                ProviderId.OPENROUTER to OpenAiCompatibleAdapter(
+                    providerId = ProviderId.OPENROUTER,
+                    baseUrl = server.url("/api/v1").toString(),
+                    client = httpClient
+                )
+            )
+        )
+
+        val added = gateway.addManualModel(ProviderId.OPENROUTER, "  openai/o3-mini  ")!!
+        assertEquals("openai/o3-mini", added.modelId)
+
+        // Missing key should persist TEST_FAILED and actionable reason instead of failing silently
+        val noKeyRes = gateway.testSingleModel(ProviderId.OPENROUTER, added.modelId)
+        assertFalse(noKeyRes.isSuccess)
+        val afterNoKey = db.providerModelDao().getModel(ProviderId.OPENROUTER.name, "openai/o3-mini")!!
+        assertEquals(com.example.data.local.db.ModelVerificationStatus.TEST_FAILED.name, afterNoKey.status)
+        assertTrue(afterNoKey.testErrorReason!!.contains("OpenRouter"))
+
+        // Save key + simulate reasoning/model response without temperature parameter
+        vault.putSecret(SecretVault.SLOT_OPENROUTER_KEY, "sk-or-test")
+        server.enqueue(
+            MockResponse().setBody(
+                """{"choices":[{"message":{"content":"OK"}}],"usage":{"prompt_tokens":9,"completion_tokens":2}}"""
+            )
+        )
+        val okRes = gateway.testSingleModel(ProviderId.OPENROUTER, added.modelId)
+        assertTrue(okRes.isSuccess)
+        val recordedReq = server.takeRequest()
+        val reqBody = recordedReq.body.readUtf8()
+        assertFalse(reqBody.contains("\"temperature\""))
+
+        val afterOk = db.providerModelDao().getModel(ProviderId.OPENROUTER.name, "openai/o3-mini")!!
+        assertEquals(com.example.data.local.db.ModelVerificationStatus.TESTED_OK.name, afterOk.status)
+
+        // Deleting provider removes key and all its models
+        gateway.deleteKey(ProviderId.OPENROUTER)
+        assertFalse(gateway.hasKey(ProviderId.OPENROUTER))
+        assertTrue(db.providerModelDao().getModelsForProvider(ProviderId.OPENROUTER.name).isEmpty())
+        db.close()
+    }
 }

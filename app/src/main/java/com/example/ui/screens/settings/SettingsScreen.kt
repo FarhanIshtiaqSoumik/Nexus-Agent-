@@ -197,7 +197,7 @@ fun SettingsScreen(
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Privacy & Data Controls", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Cairn has no developer backend or telemetry. Your chats, memories, and encrypted API keys/OAuth tokens remain on this phone. External AI providers, search APIs, and Google Workspace services only receive data required for the requests you initiate.",
+                            "Agenty has no developer backend or telemetry. Your chats, memories, and encrypted API keys/OAuth tokens remain on this phone. External AI providers, search APIs, and Google Workspace services only receive data required for the requests you initiate.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -208,7 +208,7 @@ fun SettingsScreen(
                                     val convos = container.database.conversationDao().getAllConversations()
                                     val df = DateFormat.getDateTimeInstance()
                                     val exportText = buildString {
-                                        appendLine("# Cairn Conversations Export (Secrets Redacted)")
+                                        appendLine("# Agenty Conversations Export (Secrets Redacted)")
                                         appendLine("Exported: ${df.format(Date())}")
                                         appendLine()
                                         for (c in convos) {
@@ -224,7 +224,7 @@ fun SettingsScreen(
                                     }
                                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, "Cairn Export (Redacted)")
+                                        putExtra(Intent.EXTRA_SUBJECT, "Agenty Export (Redacted)")
                                         putExtra(Intent.EXTRA_TEXT, exportText)
                                     }
                                     context.startActivity(Intent.createChooser(shareIntent, "Export all chats"))
@@ -275,7 +275,7 @@ fun SettingsScreen(
             ClearAction.MEMORY -> "Delete all memories?" to "Removes all saved memories and pending memory suggestions."
             ClearAction.LOGS -> "Clear activity & usage logs?" to "Deletes local tool audit logs and token usage records."
             ClearAction.SECRETS -> "Delete all keys & OAuth tokens?" to "Removes Groq, OpenRouter, Gemini, Search API keys and Google OAuth tokens from encrypted device storage."
-            ClearAction.ALL -> "Reset all local Cairn data?" to "Permanently clears all chats, memories, tasks, logs, preferences, and encrypted keys/tokens on this phone."
+            ClearAction.ALL -> "Reset all local Agenty data?" to "Permanently clears all chats, memories, tasks, logs, preferences, and encrypted keys/tokens on this phone."
         }
         AlertDialog(
             onDismissRequest = { pendingClear = null },
@@ -344,7 +344,7 @@ fun NoticesScreen(onBack: () -> Unit) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("Cairn uses the following open-source libraries and typefaces:", style = MaterialTheme.typography.titleMedium)
+            Text("Agenty uses the following open-source libraries and typefaces:", style = MaterialTheme.typography.titleMedium)
             val items = listOf(
                 "AndroidX & Jetpack Compose / Material 3 / Navigation / Room / WorkManager / DataStore / Browser (Apache-2.0)",
                 "Kotlin & kotlinx.coroutines / kotlinx.serialization (Apache-2.0)",

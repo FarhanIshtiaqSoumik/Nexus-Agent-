@@ -56,7 +56,7 @@ class OpenAiCompatibleAdapter(
                     .header("Accept", "application/json")
 
                 if (providerId == ProviderId.OPENROUTER) {
-                    requestBuilder.header("X-Title", "Cairn Android Agent")
+                    requestBuilder.header("X-Title", "Agenty Android Agent")
                 }
 
                 client.newCall(requestBuilder.build()).execute().use { response ->
@@ -161,11 +161,16 @@ class OpenAiCompatibleAdapter(
 
     override suspend fun testModel(apiKey: String, modelId: String): AppResult<ModelTestResult> =
         withContext(Dispatchers.IO) {
+            val cleanModel = modelId.trim()
+            if (cleanModel.isEmpty()) {
+                return@withContext AppResult.Failure(
+                    AppError.from(AppErrorCode.PROVIDER_MODEL_UNAVAILABLE, overrideMessage = "Model ID cannot be empty.")
+                )
+            }
             runCatching {
                 val payload = buildJsonObject {
-                    put("model", modelId)
-                    put("max_tokens", 16)
-                    put("temperature", 0)
+                    put("model", cleanModel)
+                    put("max_tokens", 64)
                     put("stream", false)
                     put("messages", buildJsonArray {
                         add(buildJsonObject {
@@ -182,7 +187,7 @@ class OpenAiCompatibleAdapter(
                     .header("Content-Type", "application/json")
                     .apply {
                         if (providerId == ProviderId.OPENROUTER) {
-                            header("X-Title", "Cairn Android Agent")
+                            header("X-Title", "Agenty Android Agent")
                         }
                     }
                     .build()
@@ -195,17 +200,31 @@ class OpenAiCompatibleAdapter(
                         )
                     }
                     val root = json.parseToJsonElement(bodyStr).jsonObject
-                    val reply = root["choices"]?.jsonArray?.firstOrNull()
-                        ?.jsonObject?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull
+                    root["error"]?.let { errEl ->
+                        val msg = (errEl as? JsonObject)?.get("message")?.let {
+                            (it as? JsonPrimitive)?.contentOrNull
+                        } ?: errEl.toString()
+                        return@withContext AppResult.Failure(
+                            AppError.from(
+                                AppErrorCode.PROVIDER_MODEL_UNAVAILABLE,
+                                overrideMessage = msg,
+                                rawDetails = bodyStr
+                            )
+                        )
+                    }
+                    val messageObj = root["choices"]?.jsonArray?.firstOrNull()
+                        ?.jsonObject?.get("message")?.jsonObject
+                    val reply = (messageObj?.get("content") as? JsonPrimitive)?.contentOrNull
+                        ?: (messageObj?.get("reasoning") as? JsonPrimitive)?.contentOrNull
                         ?: "OK"
                     val usage = root["usage"]?.jsonObject
-                    val inTok = usage?.get("prompt_tokens")?.jsonPrimitive?.intOrNull
-                    val outTok = usage?.get("completion_tokens")?.jsonPrimitive?.intOrNull
+                    val inTok = (usage?.get("prompt_tokens") as? JsonPrimitive)?.intOrNull
+                    val outTok = (usage?.get("completion_tokens") as? JsonPrimitive)?.intOrNull
                     AppResult.Success(
                         ModelTestResult(
-                            modelId = modelId,
+                            modelId = cleanModel,
                             verifiedAtEpochMs = System.currentTimeMillis(),
-                            sampleReply = reply.trim().take(80),
+                            sampleReply = reply.trim().ifBlank { "OK" }.take(80),
                             inputTokens = inTok,
                             outputTokens = outTok,
                         )
@@ -227,7 +246,7 @@ class OpenAiCompatibleAdapter(
             .header("Accept", "text/event-stream")
             .apply {
                 if (providerId == ProviderId.OPENROUTER) {
-                    header("X-Title", "Cairn Android Agent")
+                    header("X-Title", "Agenty Android Agent")
                 }
             }
             .build()

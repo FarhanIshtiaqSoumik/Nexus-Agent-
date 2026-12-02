@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Cairn</string>
+    <string name="app_name">Agenty</string>
     <string name="notification_channel_tasks_name">Scheduled Tasks</string>
     <string name="notification_channel_tasks_desc">Status updates for user-approved scheduled workflows such as daily email review.</string>
 </resources>

@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_cairn_emblem"
+        android:drawable="@drawable/ic_agenty_logo"
         android:gravity="center" />
 </layer-list>

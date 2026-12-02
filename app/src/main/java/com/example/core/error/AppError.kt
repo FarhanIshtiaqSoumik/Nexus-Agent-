@@ -51,7 +51,7 @@ enum class AppErrorCode(
     ),
     PROVIDER_BILLING_REQUIRED(
         "This request needs billing or credits, according to the provider.",
-        "Open your provider dashboard to add credits. Cairn won't fall back silently."
+        "Open your provider dashboard to add credits. Agenty won't fall back silently."
     ),
     PROVIDER_MODEL_UNAVAILABLE(
         "This model couldn't be used right now.",
@@ -133,7 +133,7 @@ enum class AppErrorCode(
     ),
     WEB_SOURCE_UNVERIFIED(
         "We couldn't verify this claim from the available sources.",
-        "Review retrieved sources; Cairn will not invent facts."
+        "Review retrieved sources; Agenty will not invent facts."
     ),
 
     // Connectors, Approvals & Tasks
@@ -207,7 +207,7 @@ enum class AppErrorCode(
     ),
     MEMORY_SAVE_FAILED(
         "We couldn't save this memory.",
-        "Retry saving; Cairn won't mark it saved without confirmation."
+        "Retry saving; Agenty won't mark it saved without confirmation."
     )
 }
 

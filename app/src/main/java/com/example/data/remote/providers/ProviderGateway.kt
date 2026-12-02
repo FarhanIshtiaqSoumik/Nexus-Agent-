@@ -132,26 +132,53 @@ class ProviderGateway(
     }
 
     suspend fun testSingleModel(providerId: ProviderId, modelId: String): AppResult<ModelTestResult> {
-        val key = secretVault.getSecret(slotFor(providerId))
-            ?: return AppResult.Failure(AppError.from(AppErrorCode.PROVIDER_KEY_INVALID))
-        if (!connectivityChecker.isCurrentlyOnline()) {
-            return AppResult.Failure(AppError.from(AppErrorCode.NET_OFFLINE))
+        val cleanId = modelId.trim()
+        if (cleanId.isEmpty()) {
+            return AppResult.Failure(
+                AppError.from(AppErrorCode.PROVIDER_MODEL_UNAVAILABLE, overrideMessage = "Model ID cannot be empty.")
+            )
         }
-        val adapter = adapters[providerId]
-            ?: return AppResult.Failure(AppError.from(AppErrorCode.UNKNOWN_ERROR))
-
-        val existingModel = modelDao.getModel(providerId.name, modelId)
+        val existingModel = modelDao.getModel(providerId.name, cleanId)
             ?: ProviderModelEntity(
-                id = "${providerId.name}::$modelId",
+                id = "${providerId.name}::$cleanId",
                 providerId = providerId.name,
-                modelId = modelId,
-                displayName = modelId,
+                modelId = cleanId,
+                displayName = cleanId,
                 status = ModelVerificationStatus.UNKNOWN.name,
                 isManual = true,
                 fetchedAt = System.currentTimeMillis()
             )
 
-        return when (val res = adapter.testModel(key, modelId)) {
+        val key = secretVault.getSecret(slotFor(providerId))
+        if (key.isNullOrBlank()) {
+            val err = AppError.from(
+                AppErrorCode.PROVIDER_KEY_INVALID,
+                overrideMessage = "No ${providerId.displayName} API key saved. Add a key in Providers first."
+            )
+            modelDao.upsert(
+                existingModel.copy(
+                    status = ModelVerificationStatus.TEST_FAILED.name,
+                    lastVerifiedAt = System.currentTimeMillis(),
+                    testErrorReason = err.message
+                )
+            )
+            return AppResult.Failure(err)
+        }
+        if (!connectivityChecker.isCurrentlyOnline()) {
+            val err = AppError.from(AppErrorCode.NET_OFFLINE)
+            modelDao.upsert(
+                existingModel.copy(
+                    status = ModelVerificationStatus.TEST_FAILED.name,
+                    lastVerifiedAt = System.currentTimeMillis(),
+                    testErrorReason = err.message
+                )
+            )
+            return AppResult.Failure(err)
+        }
+        val adapter = adapters[providerId]
+            ?: return AppResult.Failure(AppError.from(AppErrorCode.UNKNOWN_ERROR))
+
+        return when (val res = adapter.testModel(key, cleanId)) {
             is AppResult.Success -> {
                 modelDao.upsert(
                     existingModel.copy(
@@ -175,8 +202,11 @@ class ProviderGateway(
         }
     }
 
-    suspend fun addManualModel(providerId: ProviderId, modelId: String): ProviderModelEntity {
+    suspend fun addManualModel(providerId: ProviderId, modelId: String): ProviderModelEntity? {
         val cleanId = modelId.trim()
+        if (cleanId.isEmpty()) return null
+        val existing = modelDao.getModel(providerId.name, cleanId)
+        if (existing != null) return existing
         val entity = ProviderModelEntity(
             id = "${providerId.name}::$cleanId",
             providerId = providerId.name,
@@ -188,6 +218,10 @@ class ProviderGateway(
         )
         modelDao.upsert(entity)
         return entity
+    }
+
+    suspend fun deleteModel(modelId: String) {
+        modelDao.deleteById(modelId)
     }
 
     suspend fun toggleFavorite(model: ProviderModelEntity) {

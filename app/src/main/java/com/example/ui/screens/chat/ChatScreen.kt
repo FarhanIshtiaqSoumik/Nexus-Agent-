@@ -72,6 +72,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.db.MessageEntity
 import com.example.data.local.db.MessageRole
 import com.example.data.local.db.MessageStatus
+import com.example.data.local.db.ProviderId
 import com.example.data.local.prefs.EffortMode
 import com.example.data.remote.providers.SourceCitation
 import com.example.data.remote.providers.ToolExecutionRecord
@@ -107,6 +108,8 @@ fun ChatScreen(
     val researchEnabled by viewModel.researchEnabled.collectAsStateWithLifecycle()
     val effortMode by viewModel.effortMode.collectAsStateWithLifecycle()
     val pendingSwitch by viewModel.pendingModelSwitch.collectAsStateWithLifecycle()
+    val testingModelIds by viewModel.testingModelIds.collectAsStateWithLifecycle()
+    val modelPickerFeedback by viewModel.modelPickerFeedback.collectAsStateWithLifecycle()
 
     var showModelPicker by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -145,7 +148,7 @@ fun ChatScreen(
                 title = {
                     Column {
                         Text(
-                            text = conversation?.title ?: "Cairn",
+                            text = conversation?.title ?: "Agenty",
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -207,7 +210,7 @@ fun ChatScreen(
                                     val md = viewModel.buildSafeMarkdownExport()
                                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, conversation?.title ?: "Cairn chat export")
+                                        putExtra(Intent.EXTRA_SUBJECT, conversation?.title ?: "Agenty chat export")
                                         putExtra(Intent.EXTRA_TEXT, md)
                                     }
                                     context.startActivity(Intent.createChooser(shareIntent, "Export conversation"))
@@ -388,7 +391,7 @@ fun ChatScreen(
                         OutlinedTextField(
                             value = draft,
                             onValueChange = { viewModel.updateDraft(it) },
-                            placeholder = { Text("Ask Cairn anything...") },
+                            placeholder = { Text("Ask Agenty anything...") },
                             minLines = 1,
                             maxLines = 5,
                             modifier = Modifier
@@ -430,21 +433,33 @@ fun ChatScreen(
     }
 
     if (showModelPicker) {
+        val configuredProviders = remember(providerStatuses, allModels, showModelPicker) {
+            ProviderId.entries.filter { viewModel.hasProviderKey(it) }.toSet()
+        }
         ModelPickerSheet(
             models = allModels,
             statuses = providerStatuses,
             activeProviderId = conversation?.activeProviderId,
             activeModelId = conversation?.activeModelId,
             toolInProgress = liveTurn.isRunning,
+            testingModelIds = testingModelIds,
+            feedbackMessage = modelPickerFeedback,
+            configuredProviders = configuredProviders,
             onSelectModel = { m ->
                 showModelPicker = false
+                viewModel.dismissModelPickerFeedback()
                 viewModel.requestModelSelection(m)
             },
             onToggleFavorite = { viewModel.toggleFavoriteModel(it) },
             onTestSingleModel = { viewModel.testModel(it) },
-            onAddManualModel = { p, id -> viewModel.addManualModel(p, id) },
+            onAddManualModel = { p, id, testNow -> viewModel.addManualModel(p, id, testNow) },
+            onDeleteModel = { viewModel.deleteModel(it) },
+            onDeleteProvider = { viewModel.deleteProvider(it) },
             onRefreshCatalog = { p -> viewModel.refreshProviderCatalog(p) },
-            onDismiss = { showModelPicker = false }
+            onDismiss = {
+                showModelPicker = false
+                viewModel.dismissModelPickerFeedback()
+            }
         )
     }
 

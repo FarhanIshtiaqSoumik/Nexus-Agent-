@@ -157,7 +157,7 @@ class LocalFileManager(
                         return@withContext AppResult.Failure(
                             AppError.from(
                                 AppErrorCode.FILE_CONFLICT,
-                                overrideMessage = "\"${loaded.displayName}\" changed outside Cairn since you opened it."
+                                overrideMessage = "\"${loaded.displayName}\" changed outside Agenty since you opened it."
                             )
                         )
                     }

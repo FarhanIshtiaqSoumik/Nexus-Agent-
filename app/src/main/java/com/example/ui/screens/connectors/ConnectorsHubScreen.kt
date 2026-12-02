@@ -116,7 +116,7 @@ fun ConnectorsHubScreen(
             item {
                 Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Manage what data Cairn can read or propose edits to. A Google Gemini API key does not grant access to Gmail, Drive, Docs, Sheets, or Calendar.",
+                        "Manage what data Agenty can read or propose edits to. A Google Gemini API key does not grant access to Gmail, Drive, Docs, Sheets, or Calendar.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

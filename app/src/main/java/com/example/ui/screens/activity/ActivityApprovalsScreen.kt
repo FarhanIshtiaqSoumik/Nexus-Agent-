@@ -102,7 +102,7 @@ fun ActivityApprovalsScreen(
                             )
                         }
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("Cairn Redacted Activity Log", redactedExport))
+                        cm?.setPrimaryClip(ClipData.newPlainText("Agenty Redacted Activity Log", redactedExport))
                         copiedNotice = true
                     }) {
                         Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy redacted safe log")

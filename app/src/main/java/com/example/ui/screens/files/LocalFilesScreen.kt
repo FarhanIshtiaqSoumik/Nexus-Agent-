@@ -333,7 +333,7 @@ fun LocalFilesScreen(
         val current = loadedFile!!
         AlertDialog(
             onDismissRequest = { showConflictDialog = false },
-            title = { Text("File Changed Outside Cairn") },
+            title = { Text("File Changed Outside Agenty") },
             text = {
                 Text("\"${current.displayName}\" was modified by another app since you opened it. Choose how to proceed safely without losing data.")
             },

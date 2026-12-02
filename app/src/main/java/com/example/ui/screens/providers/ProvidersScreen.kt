@@ -80,6 +80,43 @@ fun ProvidersScreen(
     var busyProvider by remember { mutableStateOf<ProviderId?>(null) }
     var providerError by remember { mutableStateOf<Pair<ProviderId, AppError>?>(null) }
     var showModelCatalog by remember { mutableStateOf(false) }
+    var testingModelIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var sheetFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+
+    val runModelTest: (com.example.data.local.db.ProviderModelEntity) -> Unit = { m ->
+        val pid = runCatching { ProviderId.valueOf(m.providerId) }.getOrNull()
+        if (pid != null && m.id !in testingModelIds) {
+            scope.launch {
+                testingModelIds = testingModelIds + m.id
+                sheetFeedback = null
+                try {
+                    when (val res = container.providerGateway.testSingleModel(pid, m.modelId)) {
+                        is AppResult.Success -> {
+                            sheetFeedback = "${m.modelId} verified: ${res.value.sampleReply}" to false
+                        }
+                        is AppResult.Failure -> {
+                            sheetFeedback = "${m.modelId}: ${res.error.message}" to true
+                            providerError = pid to res.error
+                        }
+                    }
+                } finally {
+                    testingModelIds = testingModelIds - m.id
+                }
+            }
+        }
+    }
+
+    val deleteProviderAndCleanup: (ProviderId) -> Unit = { pid ->
+        scope.launch {
+            container.providerGateway.deleteKey(pid)
+            container.database.conversationDao().clearActiveProvider(pid.name)
+            if (prefs.defaultProviderId == pid.name) {
+                container.preferencesRepository.setDefaultModel(null, null)
+            }
+            providerError = null
+            sheetFeedback = "Deleted ${pid.displayName} and its models." to false
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -210,12 +247,7 @@ fun ProvidersScreen(
                                 }
                                 OutlinedButton(
                                     enabled = !isBusy,
-                                    onClick = {
-                                        scope.launch {
-                                            container.providerGateway.deleteKey(pid)
-                                            providerError = null
-                                        }
-                                    }
+                                    onClick = { deleteProviderAndCleanup(pid) }
                                 ) {
                                     Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Text(" Delete")
@@ -285,29 +317,57 @@ fun ProvidersScreen(
     }
 
     if (showModelCatalog) {
+        val configuredProviders = remember(statuses, models, showModelCatalog) {
+            ProviderId.entries.filter { container.providerGateway.hasKey(it) }.toSet()
+        }
         ModelPickerSheet(
             models = models,
             statuses = statuses,
             activeProviderId = prefs.defaultProviderId,
             activeModelId = prefs.defaultModelId,
             toolInProgress = false,
+            testingModelIds = testingModelIds,
+            feedbackMessage = sheetFeedback,
+            configuredProviders = configuredProviders,
             onSelectModel = { m ->
                 scope.launch { container.preferencesRepository.setDefaultModel(m.providerId, m.modelId) }
                 showModelCatalog = false
+                sheetFeedback = null
             },
             onToggleFavorite = { m -> scope.launch { container.providerGateway.toggleFavorite(m) } },
-            onTestSingleModel = { m ->
-                val pid = runCatching { ProviderId.valueOf(m.providerId) }.getOrNull() ?: return@ModelPickerSheet
+            onTestSingleModel = runModelTest,
+            onAddManualModel = { p, id, testNow ->
                 scope.launch {
-                    val res = container.providerGateway.testSingleModel(pid, m.modelId)
-                    if (res is AppResult.Failure) {
-                        providerError = pid to res.error
+                    val entity = container.providerGateway.addManualModel(p, id) ?: return@launch
+                    if (testNow) {
+                        runModelTest(entity)
+                    } else {
+                        sheetFeedback = "Added ${entity.modelId} (${p.displayName})." to false
                     }
                 }
             },
-            onAddManualModel = { p, id -> scope.launch { container.providerGateway.addManualModel(p, id) } },
-            onRefreshCatalog = { p -> scope.launch { container.providerGateway.refreshCatalog(p) } },
-            onDismiss = { showModelCatalog = false }
+            onDeleteModel = { m ->
+                scope.launch {
+                    container.providerGateway.deleteModel(m.id)
+                    if (prefs.defaultProviderId == m.providerId && prefs.defaultModelId == m.modelId) {
+                        container.preferencesRepository.setDefaultModel(null, null)
+                    }
+                    sheetFeedback = "Removed ${m.modelId}." to false
+                }
+            },
+            onDeleteProvider = deleteProviderAndCleanup,
+            onRefreshCatalog = { p ->
+                scope.launch {
+                    when (val res = container.providerGateway.refreshCatalog(p)) {
+                        is AppResult.Success -> sheetFeedback = "Refreshed ${p.displayName} (${res.value.size} models)." to false
+                        is AppResult.Failure -> sheetFeedback = "${p.displayName}: ${res.error.message}" to true
+                    }
+                }
+            },
+            onDismiss = {
+                showModelCatalog = false
+                sheetFeedback = null
+            }
         )
     }
 }

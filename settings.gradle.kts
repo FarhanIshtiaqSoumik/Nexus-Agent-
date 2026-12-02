@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Cairn"
+rootProject.name = "Agenty"
 
 include(":app")

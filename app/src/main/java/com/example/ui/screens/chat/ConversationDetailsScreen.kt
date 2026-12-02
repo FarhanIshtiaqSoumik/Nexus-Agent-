@@ -145,7 +145,7 @@ fun ConversationDetailsScreen(
                         val totalOut = usage.sumOf { it.outputTokens }
                         val totalCost = usage.mapNotNull { it.estimatedCostUsd }.sum()
                         Text("Recorded tokens: $totalIn in / $totalOut out")
-                        Text("Estimated cost: $${"%.5f".format(totalCost)} USD (recorded by Cairn only)")
+                        Text("Estimated cost: $${"%.5f".format(totalCost)} USD (recorded by Agenty only)")
                     }
                 }
 

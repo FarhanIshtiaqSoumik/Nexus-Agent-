@@ -1,7 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,15 +16,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -40,6 +47,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -51,7 +61,11 @@ import com.example.ui.theme.JetBrainsMonoFamily
 import java.text.DateFormat
 import java.util.Date
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalLayoutApi::class,
+    ExperimentalFoundationApi::class
+)
 @Composable
 fun ModelPickerSheet(
     models: List<ProviderModelEntity>,
@@ -59,10 +73,15 @@ fun ModelPickerSheet(
     activeProviderId: String?,
     activeModelId: String?,
     toolInProgress: Boolean,
+    testingModelIds: Set<String> = emptySet(),
+    feedbackMessage: Pair<String, Boolean>? = null,
+    configuredProviders: Set<ProviderId> = emptySet(),
     onSelectModel: (ProviderModelEntity) -> Unit,
     onToggleFavorite: (ProviderModelEntity) -> Unit,
     onTestSingleModel: (ProviderModelEntity) -> Unit,
-    onAddManualModel: (ProviderId, String) -> Unit,
+    onAddManualModel: (ProviderId, String, Boolean) -> Unit,
+    onDeleteModel: ((ProviderModelEntity) -> Unit)? = null,
+    onDeleteProvider: ((ProviderId) -> Unit)? = null,
     onRefreshCatalog: (ProviderId) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -70,7 +89,11 @@ fun ModelPickerSheet(
     var favoritesOnly by remember { mutableStateOf(false) }
     var verifiedFreeOnly by remember { mutableStateOf(false) }
     var showManualDialog by remember { mutableStateOf(false) }
+    var manualProviderPreset by remember { mutableStateOf<ProviderId?>(null) }
+    var providerMenuOpenFor by remember { mutableStateOf<ProviderId?>(null) }
+    var confirmDeleteProvider by remember { mutableStateOf<ProviderId?>(null) }
 
+    val haptics = LocalHapticFeedback.current
     val statusByProvider = remember(statuses) { statuses.associateBy { it.providerId } }
     val filtered = remember(models, search, favoritesOnly, verifiedFreeOnly) {
         models.filter { m ->
@@ -83,6 +106,14 @@ fun ModelPickerSheet(
         }
     }
     val grouped = remember(filtered) { filtered.groupBy { it.providerId } }
+    val hasActiveFilter = search.isNotBlank() || favoritesOnly || verifiedFreeOnly
+    val visibleProviders = remember(grouped, configuredProviders, statuses, hasActiveFilter) {
+        ProviderId.entries.filter { pid ->
+            val hasMatchingModels = grouped[pid.name].orEmpty().isNotEmpty()
+            val isConfigured = pid in configuredProviders || statusByProvider[pid.name]?.isConnected == true
+            if (hasActiveFilter) hasMatchingModels else (hasMatchingModels || isConfigured)
+        }
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -97,7 +128,13 @@ fun ModelPickerSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text("Select Model", style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = { showManualDialog = true }) {
+                TextButton(
+                    onClick = {
+                        manualProviderPreset = null
+                        showManualDialog = true
+                    },
+                    modifier = Modifier.testTag("model_picker_manual_id_button")
+                ) {
                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text("Manual ID")
                 }
@@ -134,7 +171,14 @@ fun ModelPickerSheet(
                 )
             }
 
-            if (grouped.isEmpty()) {
+            feedbackMessage?.let { (msg, isError) ->
+                SemanticBadge(
+                    label = msg,
+                    tone = if (isError) SemanticTone.ERROR else SemanticTone.SUCCESS
+                )
+            }
+
+            if (visibleProviders.isEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -156,19 +200,28 @@ fun ModelPickerSheet(
                         .height(380.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    ProviderId.entries.forEach { pid ->
+                    visibleProviders.forEach { pid ->
                         val providerModels = grouped[pid.name].orEmpty()
-                        if (providerModels.isNotEmpty()) {
-                            item(key = "hdr_${pid.name}") {
-                                val st = statusByProvider[pid.name]
+                        item(key = "hdr_${pid.name}") {
+                            val st = statusByProvider[pid.name]
+                            Box(modifier = Modifier.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = 6.dp),
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .combinedClickable(
+                                            onClick = {},
+                                            onLongClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                providerMenuOpenFor = pid
+                                            }
+                                        )
+                                        .padding(vertical = 6.dp, horizontal = 4.dp)
+                                        .testTag("provider_header_${pid.name.lowercase()}"),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = pid.displayName,
                                             style = MaterialTheme.typography.titleMedium,
@@ -182,23 +235,93 @@ fun ModelPickerSheet(
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.error
                                             )
+                                        } else if (onDeleteProvider != null) {
+                                            Text(
+                                                text = "Hold to manage or delete provider",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                     }
                                     IconButton(onClick = { onRefreshCatalog(pid) }) {
-                                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh ${pid.displayName} catalog")
+                                        Icon(
+                                            Icons.Outlined.Refresh,
+                                            contentDescription = "Refresh ${pid.displayName} catalog"
+                                        )
                                     }
                                 }
-                                HorizontalDivider()
-                            }
 
+                                DropdownMenu(
+                                    expanded = providerMenuOpenFor == pid,
+                                    onDismissRequest = { providerMenuOpenFor = null }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Refresh catalog") },
+                                        leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null) },
+                                        onClick = {
+                                            providerMenuOpenFor = null
+                                            onRefreshCatalog(pid)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Add manual model ID") },
+                                        leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                                        onClick = {
+                                            providerMenuOpenFor = null
+                                            manualProviderPreset = pid
+                                            showManualDialog = true
+                                        }
+                                    )
+                                    if (onDeleteProvider != null) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    "Delete ${pid.displayName}",
+                                                    color = MaterialTheme.colorScheme.error
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Outlined.DeleteOutline,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.error
+                                                )
+                                            },
+                                            onClick = {
+                                                providerMenuOpenFor = null
+                                                confirmDeleteProvider = pid
+                                            },
+                                            modifier = Modifier.testTag("provider_menu_delete_${pid.name.lowercase()}")
+                                        )
+                                    }
+                                }
+                            }
+                            HorizontalDivider()
+                        }
+
+                        if (providerModels.isEmpty()) {
+                            item(key = "empty_${pid.name}") {
+                                Text(
+                                    text = "No models cached for ${pid.displayName}. Tap refresh or add a manual model ID.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                                )
+                            }
+                        } else {
                             items(providerModels, key = { it.id }) { model ->
                                 val isSelected = model.providerId == activeProviderId && model.modelId == activeModelId
+                                val isTesting = model.id in testingModelIds
                                 ModelRowItem(
                                     model = model,
                                     isSelected = isSelected,
+                                    isTesting = isTesting,
                                     onSelect = { onSelectModel(model) },
                                     onToggleFav = { onToggleFavorite(model) },
-                                    onTest = { onTestSingleModel(model) }
+                                    onTest = { onTestSingleModel(model) },
+                                    onDelete = if (model.isManual && onDeleteModel != null) {
+                                        { onDeleteModel(model) }
+                                    } else null
                                 )
                             }
                         }
@@ -210,8 +333,17 @@ fun ModelPickerSheet(
     }
 
     if (showManualDialog) {
-        var chosenProvider by remember { mutableStateOf(ProviderId.GROQ) }
+        val defaultProvider = remember(manualProviderPreset, activeProviderId, configuredProviders, statuses) {
+            manualProviderPreset
+                ?: activeProviderId?.let { runCatching { ProviderId.valueOf(it) }.getOrNull() }
+                ?: configuredProviders.firstOrNull()
+                ?: statuses.firstOrNull { it.isConnected }?.let { runCatching { ProviderId.valueOf(it.providerId) }.getOrNull() }
+                ?: ProviderId.GROQ
+        }
+        var chosenProvider by remember(defaultProvider) { mutableStateOf(defaultProvider) }
         var manualId by remember { mutableStateOf("") }
+        val hasChosenKey = chosenProvider in configuredProviders || statusByProvider[chosenProvider.name]?.isConnected == true
+
         AlertDialog(
             onDismissRequest = { showManualDialog = false },
             title = { Text("Add Manual Model ID") },
@@ -221,7 +353,10 @@ fun ModelPickerSheet(
                         "Manual models are labeled Unverified until tested.",
                         style = MaterialTheme.typography.bodySmall
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         ProviderId.entries.forEach { p ->
                             FilterChip(
                                 selected = chosenProvider == p,
@@ -230,27 +365,91 @@ fun ModelPickerSheet(
                             )
                         }
                     }
+                    if (!hasChosenKey) {
+                        Text(
+                            "No ${chosenProvider.displayName} API key is saved yet. Add one in Providers before testing.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     OutlinedTextField(
                         value = manualId,
                         onValueChange = { manualId = it },
                         label = { Text("Exact model ID") },
+                        placeholder = {
+                            Text(
+                                when (chosenProvider) {
+                                    ProviderId.GROQ -> "e.g. llama-3.3-70b-versatile"
+                                    ProviderId.OPENROUTER -> "e.g. openai/gpt-4o-mini"
+                                    ProviderId.GEMINI -> "e.g. gemini-2.5-flash"
+                                }
+                            )
+                        },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("manual_model_id_input")
                     )
                 }
             },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (manualId.isNotBlank()) {
-                            onAddManualModel(chosenProvider, manualId)
-                            showManualDialog = false
-                        }
-                    }
-                ) { Text("Add") }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(
+                        enabled = manualId.isNotBlank(),
+                        onClick = {
+                            val clean = manualId.trim()
+                            if (clean.isNotEmpty()) {
+                                search = ""
+                                favoritesOnly = false
+                                verifiedFreeOnly = false
+                                onAddManualModel(chosenProvider, clean, false)
+                                showManualDialog = false
+                            }
+                        },
+                        modifier = Modifier.testTag("manual_model_add_button")
+                    ) { Text("Add") }
+                    Button(
+                        enabled = manualId.isNotBlank(),
+                        onClick = {
+                            val clean = manualId.trim()
+                            if (clean.isNotEmpty()) {
+                                search = ""
+                                favoritesOnly = false
+                                verifiedFreeOnly = false
+                                onAddManualModel(chosenProvider, clean, true)
+                                showManualDialog = false
+                            }
+                        },
+                        modifier = Modifier.testTag("manual_model_add_and_test_button")
+                    ) { Text("Add & Test") }
+                }
             },
             dismissButton = {
                 TextButton(onClick = { showManualDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    confirmDeleteProvider?.let { pid ->
+        AlertDialog(
+            onDismissRequest = { confirmDeleteProvider = null },
+            title = { Text("Delete ${pid.displayName}?") },
+            text = {
+                Text("This permanently removes your saved ${pid.displayName} API key and its cached and manual models from this device.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDeleteProvider = null
+                        onDeleteProvider?.invoke(pid)
+                    },
+                    modifier = Modifier.testTag("confirm_delete_provider_button")
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteProvider = null }) { Text("Cancel") }
             }
         )
     }
@@ -261,9 +460,11 @@ fun ModelPickerSheet(
 private fun ModelRowItem(
     model: ProviderModelEntity,
     isSelected: Boolean,
+    isTesting: Boolean,
     onSelect: () -> Unit,
     onToggleFav: () -> Unit,
     onTest: () -> Unit,
+    onDelete: (() -> Unit)?,
 ) {
     val status = runCatching { ModelVerificationStatus.valueOf(model.status) }
         .getOrDefault(ModelVerificationStatus.UNKNOWN)
@@ -288,7 +489,7 @@ private fun ModelRowItem(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -303,6 +504,15 @@ private fun ModelRowItem(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            if (onDelete != null) {
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = "Delete manual model",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             IconButton(onClick = onToggleFav) {
                 Icon(
                     imageVector = if (model.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
@@ -310,8 +520,18 @@ private fun ModelRowItem(
                     tint = if (model.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            OutlinedButton(onClick = onTest) {
-                Text("Test")
+            OutlinedButton(
+                onClick = onTest,
+                enabled = !isTesting,
+                modifier = Modifier.testTag("test_model_${model.modelId}")
+            ) {
+                if (isTesting) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.size(6.dp))
+                    Text("Testing")
+                } else {
+                    Text("Test")
+                }
             }
         }
 
