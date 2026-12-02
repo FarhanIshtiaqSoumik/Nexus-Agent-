@@ -1,0 +1,6 @@
+{
+  "name": "Cairn",
+  "description": "Local-first personal AI agent for Android with BYOK providers, memory, web research, local files, Google Workspace connectors, and scheduled tasks.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

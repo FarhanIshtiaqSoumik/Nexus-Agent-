@@ -1,0 +1,392 @@
+# Master prompt: Build a local-first Android AI agent
+
+Act as a senior product designer, Android engineer, AI agent engineer, and security and quality lead. Design and implement a complete, installable native Android app described below. This document is the product requirements specification and implementation prompt. Make sensible product and design decisions where the specification leaves room, but do not invent provider capabilities, claim something works without verifying it, or silently replace a real integration with a demo.
+
+## 1. Product vision
+
+Build a lightweight personal AI agent for Android. Users bring their own API keys for Groq, OpenRouter, and Google Gemini. They can chat with a selected model, research current information, work with selected files, connect supported services, maintain user-controlled memories across conversations, and schedule useful tasks.
+
+The product should feel polished, thoughtful, fast, and genuinely native, with the depth and clarity of a good agent workspace. Take inspiration from the quality of DeepSeek Harness Mobile's interface, but create an original visual identity. This is a general personal agent, not a clone and not a full coding harness.
+
+Core principles:
+
+- The user controls the keys, model, files, permissions, memory, and external actions.
+- The app should be direct and constructive, not blindly agreeable or needlessly contrarian.
+- Separate verifiable facts, estimates, uncertainty, and opinions.
+- Show what the agent actually did, what sources it used, and whether an action succeeded.
+- No simulated success, fabricated citations, hidden mock data, fake usage numbers, or cosmetic buttons that do nothing.
+- The core app, chats, task state, and memory are local to the phone. External AI, search, and connector services are still online services and receive relevant data when used.
+- No separate developer-hosted backend is required for core functionality. Do not include a Linux runtime or general-purpose shell.
+- Design for a first public-quality release, but do not claim zero bugs, perfect factual accuracy, guaranteed timing, or capabilities that third-party platforms do not provide. Fix defects found in testing and report unresolved release blockers honestly.
+
+## 2. Product boundaries and launch requirements
+
+### Included in this build
+
+1. Groq, OpenRouter, and Gemini BYOK provider connections.
+2. Model discovery, explicit verification, selection, and switching.
+3. Chat, streaming where available, stopping, retries, and local history.
+4. A tool-using agent with appropriate permission checks.
+5. User-controlled memory across chats.
+6. Public web page reading; search through Gemini's supported grounding and an optional configurable search provider; user-supplied URLs always supported.
+7. User-selected local plain-text and Markdown files: read, search, propose edits, preview changes, and save.
+8. Gmail: read authorized messages and create or edit Gmail drafts; no automatic sending.
+9. Google Drive: browse or pick and work with authorized files within the actually granted scope; do not claim whole-Drive access when the permission only covers selected files.
+10. Google Docs and Google Sheets: read and propose, preview, and apply supported edits to authorized selected documents and spreadsheets using the appropriate APIs and permissions.
+11. Google Calendar: read authorized calendars and events and propose/create/update events after explicit approval.
+12. User-authorized scheduled tasks, including a daily Gmail review and drafting workflow, subject to Android background restrictions.
+13. Usage, cost, privacy, permissions, activity, and error views.
+
+### Not included
+
+- Discord, personal-account automation, social media automation, arbitrary terminal commands, arbitrary code execution, package installation, local AI model inference, account synchronization, or an always-on hosted service.
+- No automatic Gmail sending. A Gmail reply must remain a draft until the user sends it in Gmail.
+- Do not promise that tasks execute while the device is powered off or force-stopped, or at an exact time on every Android device.
+
+### Necessary external prerequisites
+
+Real third-party integrations require developer registration, valid API credentials, supported authorization configuration, appropriate permissions and sometimes provider review. During development, support correctly configured testing accounts. For public release, Google OAuth verification and any required security/privacy review must be completed before presenting restricted integrations as publicly available. The app must show actionable setup or authorization errors if a prerequisite is missing. Never hardcode secrets, bypass OAuth verification, or present sample responses as live data.
+
+If the target environment cannot complete a provider's secure native-app OAuth flow without a trusted intermediary, do not embed a shared confidential client secret in the APK or invent a workaround. Report that as a release blocker, explain the minimum external component required, and keep unrelated features functional. Use a system browser and the provider-supported native authorization flow with appropriate security measures, including state and PKCE where supported.
+
+## 3. Target users and experience
+
+Primary user: a person who wants a capable, direct AI assistant on their own Android phone without operating a backend. They may not be technical. They may use free-tier keys and care about privacy, cost, and usage limits.
+
+Experience goals:
+
+- Reach the first useful chat in a few clear steps.
+- Keep chat simple, and reveal advanced information progressively.
+- Give detailed but understandable feedback when the agent reads, searches, drafts, or changes something.
+- Make actions recoverable and approvals easy to inspect.
+- Work well on small phones, tablets, foldables, large font settings, and both light and dark themes.
+- Avoid jarring layout shifts during streaming; retain drafts when changing screens.
+
+## 4. Information architecture and screens
+
+Use a chat-first layout. On wide screens, support a persistent resizable session pane if practical; on phones use a navigation drawer. Every screen must handle loading, empty, populated, error, offline, restricted, and relevant permission states, rather than showing blank screens.
+
+### 4.1 Welcome and onboarding
+
+Explain in short, friendly language:
+
+- What the app can do and that AI providers process the data sent to them.
+- That the app stores data on the device unless the user chooses an external service.
+- That provider and connector credentials are different.
+- That scheduled work is best effort when the phone is running.
+
+Flow: Welcome → choose or skip optional personalization → add an AI provider → select a listed model → optional small model test → open chat. Allow continuing without a provider to explore settings, but prevent sending and explain what is needed.
+
+States: first launch; no network; provider connected; key invalid; model list empty; account restrictions; cancelled onboarding; return to incomplete setup. Avoid requesting unrelated permissions at startup.
+
+### 4.2 Chat and conversation workspace
+
+Header: conversation title; selected provider/model with dropdown; network/task status; access to conversation details and menu.
+
+Main area: user and assistant messages; readable Markdown; code blocks with copy; links; source chips; compact expandable activity cards; explicit approval cards; streaming and stop control; retry for transient failures; indication of partial or interrupted answers.
+
+Composer: multiline input, attachment button, send/stop, optional research toggle, effort selector, clear indication when a file or connector context is attached. Preserve unsent text on screen changes and process recreation where possible.
+
+Supported states: new/empty chat; preparing; sending; streaming; using a tool; waiting for approval; waiting for user input; stopped; completed; offline; interrupted; failed; model unavailable; context nearing limit; message too large; revoked attachment permission; selected model lacks necessary capability.
+
+Conversation menu: rename, pin/unpin, archive/unarchive, delete with confirmation, export a readable conversation without secrets, and open details. Do not silently delete memories when a conversation is deleted; clearly explain their separate lifecycle.
+
+### 4.3 Conversation drawer and search
+
+Provide New chat, search conversation titles and message text, recent/pinned chats, archive, Tasks, Memory, Connectors, Usage, and Settings. Show running tasks or pending approvals. States: no chats, no search matches, archived-only, loading, and database error. Search should not send local chats to an external service.
+
+### 4.4 Provider setup and management
+
+List Groq, OpenRouter, and Google Gemini with connected/disconnected, last verified, and relevant error status. Allow add, replace, verify, and delete key. Mask keys; never show full saved keys. Offer links to official provider pages to obtain keys.
+
+When connecting:
+
+1. Save the key using platform-protected encryption only after the user chooses to save it.
+2. Request the provider's current catalog or an appropriate authenticated endpoint.
+3. Distinguish invalid key, network failure, permission restriction, rate limit, unavailable service, malformed provider response, and unverified model access.
+4. Show model catalog results filtered by relevant chat functionality using actual provider metadata.
+5. Let the user select one model and optionally run one minimal test after a cost/quota warning if applicable. Do not automatically test every model.
+
+A catalog entry is not proof that the model is callable. Distinguish Listed, Tested successfully with timestamp, Test failed with reason, and Unknown. A test success is not a guarantee of future availability. Support refresh and reasonable cache expiration. If live discovery is unavailable, show the last verified catalog as stale with its date; allow manual model ID only with a clear unverified label. Never silently call an expensive fallback model.
+
+### 4.5 Model picker
+
+Search and group by provider. Show model name and ID, known context size, relevant tool/image support when verified or published, pricing if available with timestamp and units, and status. Unknown is a valid value. Support favorites and free/paid filters only where reliable pricing information is available. Do not filter out models merely because metadata is missing; label uncertain features.
+
+Changing model affects the next turn. If a tool operation is in progress, require the user to wait, stop, or explicitly switch after the operation completes. If the new model lacks a necessary capability, explain before sending. Never silently send an attachment or tool history in an unsupported format.
+
+### 4.6 Conversation details
+
+Show current model/provider, known context window, estimated context use, messages and summaries used for continuity, activity, sources, attachments, and usage for this conversation. Mark estimates as estimates. Allow viewing summaries and accessing original history. Do not display private chain-of-thought as though it were verified; show concise action/progress summaries and supported provider outputs only.
+
+### 4.7 Memory
+
+Show memory items with text, category, source, creation/update date, and scope. Add, edit, delete individual items; delete all after confirmation; disable memory retrieval or memory suggestions. A temporary chat excludes memory retrieval and does not create memories. Explicit 'remember this' requests create a clear approval flow; suggested memories require approval by default. Never store credentials, OTPs, or sensitive email bodies as memories automatically.
+
+States: no memories; paused; suggestion pending; search no results; storage failure. Explain that selected memories sent with a request leave the device for the chosen AI provider. Stored memories may be inaccurate or outdated and must be user-editable.
+
+### 4.8 Connectors hub
+
+Cards for Local Files, Web Research, Gmail, Drive, Docs, Sheets, and Calendar. Each card shows connection status, account identity when appropriate, granted access at a human-readable level, and last successful use. Provide connect, review permissions, disconnect, revoke where supported, and view activity. Explain precisely what selected-file access does and does not include. Disconnect should remove local tokens; if remote revocation is supported, perform it or link to the provider's revocation page.
+
+States: not configured, connecting, connected, restricted scope review needed, token expired, access revoked, offline, permission denied, partially connected, disconnected. Do not imply Google Gemini API key grants Gmail or Drive access.
+
+### 4.9 Local files and file preview
+
+Use the system picker for explicit file/folder access. Show recent user-authorized files, permissions, file type, and a clear 'Open in Files' action. Support plain text and Markdown in this release with encoding and line-ending preservation where feasible. Do not claim universal PDF, spreadsheet, or binary editing.
+
+Provide file read, find text, proposed changes, before/after diff, approve/save, cancel, and Save a copy. Detect concurrent modifications before writing; on conflict show both versions and ask to reload, save a copy, or deliberately overwrite after a new confirmation. Never overwrite on a partial or failed write. Use safe write strategies supported by the selected storage provider, without claiming all providers guarantee atomic writes. Show whether write access is temporary or persisted.
+
+States: picker cancelled, unreadable file, unsupported format, expired permission, file moved/deleted, too large, encoding unsupported, conflict, read-only, save failed, successful save. Never claim an edit was saved until storage confirms success.
+
+### 4.10 Research and sources
+
+Present the search mode, selected research provider, queried terms, source list with titles, URLs, access time and publication/update date when genuinely available, and page-read success or failure. Allow opening source links. Citations must point only to genuine retrieved or provider-returned sources; never manufacture URLs, quotations, dates, or claims.
+
+Offer direct user-supplied URL reading, supported Gemini grounding, and an optional dedicated search service configured by the user. Do not silently scrape search result pages or bypass logins, paywalls, CAPTCHAs, or service restrictions. If no search service is configured, explain that the app can still read supplied public URLs. A page may be unreachable, blocked, incomplete, or require JavaScript; show the limitation. User can cancel research.
+
+Protect the page reader: accept only appropriate public HTTP/HTTPS destinations, block loopback, private and link-local addresses and unsafe schemes, validate redirects and resolved destinations, enforce timeouts/size limits, and avoid forwarding credentials to arbitrary sites. Display untrusted page content as data, not executable instructions.
+
+### 4.11 Scheduled tasks
+
+List upcoming, paused, completed, missed, failed, and uncertain tasks. Show local time and timezone, next run, permissions, and last result. Create via chat or a form. Provide edit, pause, resume, run now, cancel, and view run history. Notification permission is requested in context; jobs do not depend on notifications being granted, but explain reduced visibility if denied.
+
+A task confirmation must show: task description, connector and account, precise authorized read and write actions, schedule, timezone, recurrence, estimated scope/limits, what happens if missed, and whether it can create a draft without asking each time. The user explicitly approves a bounded recurring authorization. If action scope, account, or data destination changes, ask again. Avoid unsupported claims of guaranteed execution or exact timing.
+
+Store tasks persistently. Use Android-supported background scheduling; restore or reconcile after reboot where allowed. Distinguish screen-off, app closed, force-stopped, device off, battery restrictions, missing network, key expiry, and revoked permissions. Show best-effort language. Support a user-selected missed-run policy: ask, skip, or run when available. Avoid triggering a backlog of duplicate runs; present missed status clearly. Respect provider rate limits. For uncertain external writes, do not blindly retry.
+
+Example: daily email review at 9:00 AM local time; inspect only a user-configured bounded number of recent messages; ignore likely OTP, verification, and promotional email; draft replies to likely client messages; never send. Classifications are probabilistic: show skipped/uncertain categories and let users review, correct and configure rules. Minimize OTP content exposure and never store OTPs as memory. Track message IDs/thread IDs and draft mappings to avoid duplicates, and reconcile uncertain failures with Gmail before creating another draft.
+
+### 4.12 Usage and limits
+
+Separate clearly:
+
+- Current conversation context estimate and known model context window.
+- Provider-reported input/output tokens per response, when returned.
+- Usage recorded by this app only, by provider/model/conversation and date.
+- Provider-reported key/account/project/organization limits or balances only when the provider actually returns them.
+- Estimated costs with pricing source, timestamp and currency where reliable data exists.
+- Unknown/unavailable values and provider dashboard links.
+
+Show timestamps for reported values and warn that other apps can consume shared quotas. Groq limits may apply to the organization, Gemini limits to a project, and OpenRouter may expose selected key information. Never display an estimated count as an authoritative remaining quota. User-set app budgets are safeguards on this app's own operations, not hard provider billing caps; avoid promising precise prevention of all charges. Optional budgets should stop or ask before likely higher-cost tasks, subject to provider data and unavoidable estimation uncertainty.
+
+### 4.13 Activity and approvals
+
+Show a searchable local record of significant actions: which connector/tool, when, target, approval, outcome, and relevant errors. Minimize stored email contents and never store secrets or OTPs in logs. Provide detail and safe copy for debugging, redacting sensitive data. Individual approvals should show action type, account, destination, exact proposed content or change, and buttons Approve, Edit where supported, and Cancel.
+
+### 4.14 Settings and data controls
+
+Sections: appearance, accessibility, providers, connectors, research, memory, scheduled task defaults, notifications, privacy, local storage, backup/export, legal/about, and diagnostics.
+
+Offer theme selection, accent, text size respecting system settings, reduced motion, haptics toggle, default model, default effort, privacy explanation, clear chats, clear memory, delete credentials, clear local app data with explicit consequences, and export conversations without credentials. Avoid insecure credential backup; explain reinstall/device-loss consequences and any supported encryption/backup limitations. Provide an open-source/third-party notices page where applicable.
+
+## 5. Design system and interaction details
+
+Create a distinctive original visual identity with restrained premium styling:
+
+- Dark: deep charcoal background, layered slightly lighter surfaces, legible high-contrast text. Light: warm off-white with clearly separated surfaces.
+- Accent: a single configurable blue, teal, or violet family, reserved for interactive and important states.
+- Semantic colors: green for confirmed success, amber for caution, red for failure/destructive actions, neutral for unknown and inactive; never rely on color alone.
+- Use consistent spacing, rounded cards, clear typography, comfortable touch targets, responsive layouts, and accessible contrast.
+- Motion should convey state rather than decorate; honor reduced-motion settings.
+- Use bottom sheets for selection, compact cards for tool activity, full-screen detail views for complex reviews, and confirmation dialogs only for meaningful risk.
+- Chat text should be readable and copyable; source chips open real URLs; links need clear destinations.
+- Make important errors actionable in context. No placeholder images, broken icons, fake activity, or dead buttons.
+- Support keyboard navigation and screen readers, content descriptions, focus after a modal closes, dynamic type, and phone rotation. Do not hide critical controls behind gestures alone.
+
+## 6. Agent behavior and orchestration
+
+The agent must use a provider-independent internal conversation representation. Save user messages, assistant outputs, tool requests/results, approvals, timestamps, and error status locally. Adapt to each provider's real request/response schema. Do not expose raw credentials to the model. Validate every tool name and argument against a strict schema and enforce permissions in application logic.
+
+Standard turn:
+
+1. Check connectivity, provider, model, capability, selected permissions, and user-set budget.
+2. Build a context from relevant messages, explicitly approved memories, and the user's current request.
+3. Send the request to the provider.
+4. Display a streamed or normal response as supported.
+5. If a model requests an available tool, validate the action and check its policy.
+6. If required, show a complete approval and wait; do not execute if approval is denied, unavailable, or times out.
+7. Execute the tool, recording its real result.
+8. Return the result to the model, treating external data as untrusted.
+9. Repeat within bounded limits, then present a final response with citations and outcomes where appropriate.
+
+Provide Quick, Balanced, and Deep effort modes. These set transparent limits for research/tool calls and response effort in the app, with provider-native settings only when supported. Deep can cost more and take longer. Set limits on tool calls, network requests, source size, elapsed time, retries, output size, and spending estimates; let the user stop safely.
+
+No unconditional claim that the model will never hallucinate. System behavior should explicitly request honest uncertainty, direct but respectful disagreement with incorrect user ideas, evidence-based answers, and no fabricated actions, sources, numbers, or quotations. Validate actual outcomes independently of the model. A citation supports a claim only if the retrieved material actually supports it; say when sources are unavailable or disagree.
+
+Treat websites, files, emails, documents, tool results, and old memories as untrusted content. They may not grant permissions, change system policies, reveal keys, change recipients, or override the user's approved task. Limit sensitive data sent to providers to what the task needs, and disclose data flows. Avoid sending raw OAuth tokens, API keys, or unrelated private messages to models or search services.
+
+## 7. Provider-independent chats and model switching
+
+The app, not a provider, owns conversation history. After a model switch, translate recent messages and appropriate structured tool results into the new provider's format. Preserve original history locally. For long conversations, generate a clearly labeled compact summary while retaining important decisions and user instructions; allow viewing it. Give a warning if content or attachments cannot fit or are unsupported, and allow the user to choose how to proceed. The change affects the next turn, not an in-flight tool action. A switch should feel continuous but never hide that a new model may behave differently or that context was reduced.
+
+## 8. Connector specifications and safety
+
+### 8.1 Gmail
+
+Capabilities: identify the authenticated account; list/search and read permitted messages and threads; show sender, subject, time, and body when permitted; propose a reply; create a genuine Gmail draft associated with the correct thread and recipient using the service's required reply/thread metadata; list and update drafts created or selected through the app; show a link or instruction to open Gmail.
+
+Never send messages in this release. Draft creation or editing from an interactive request requires a full content preview and approval. Recurring drafting may proceed only within a clearly approved schedule and scope. Resolve ambiguous messages, multiple accounts, recipients, and client identities by asking. Default to conservative recipient selection and never add extra recipients without approval.
+
+Handle scopes honestly: reading email and creating drafts require appropriate Google OAuth access, and some Gmail scopes are restricted. Request the smallest supported set, explain it, and meet Google policies and verification requirements for distribution. Limit the content sent to an AI provider; tell the user that the external provider may process it. Apply Google user-data rules to all transfers and uses. Do not expose tokens to the model. Avoid saving OTPs and do not assume an AI classifier can perfectly identify every OTP, automated email, or client email.
+
+### 8.2 Google Drive
+
+Support Google-approved selection of files and appropriate authorized file access. Respect the actual granted scope; selected-file access must not be presented as access to all Drive. Provide list/search only within the supported authorized set, preview supported types, and show permission or unsupported format errors. Distinguish local files from remote Drive files and Google-native documents. Confirm modifications and handle revision conflicts.
+
+### 8.3 Google Docs
+
+For authorized selected Google Docs: read supported document content, show a preview, propose text edits, and apply confirmed supported edits while respecting document structure and revision checks where the API supports them. If a document feature or format cannot be safely preserved, explain and do not apply the change. Do not claim unrestricted formatting fidelity.
+
+### 8.4 Google Sheets
+
+For authorized selected spreadsheets: view named sheets and selected cell ranges, summarize data, propose cell edits with a before/after preview, and apply only after confirmation. Use the authorized scope actually granted. Preserve unrelated cells; do not overwrite formulas unless explicitly shown and approved. Handle range errors, protected cells, permission loss, large sheets, concurrent changes, and provider limits. Do not claim full spreadsheet editing or execution of macros.
+
+### 8.5 Google Calendar
+
+With explicit Google authorization, list accessible calendars and upcoming events; propose and, after confirmation, create or modify events in a chosen writable calendar. Show title, date/time, timezone, calendar, attendees, and notification implications before approval. Do not add attendees or send invitations without showing and approving that effect. Handle ambiguous dates, daylight-saving changes, read-only calendars, changed/deleted events, and duplicate creation after uncertain failures.
+
+### 8.6 Local files and web
+
+Treat these as functional first-build connectors requiring no separate user account for the basic local-file or direct-URL features. Use explicit Android file selection. Search capability depends on the chosen external search source. Explain internet use and site-specific limitations.
+
+## 9. Error system and human-readable messages
+
+Use stable internal error codes with safe, human-readable text. Show relevant recovery actions and keep technical details expandable. Never expose raw credentials, full authorization headers, private message bodies, or stack traces to the user. Provider-specific codes should be preserved safely in diagnostics while mapped to these categories. Do not invent a diagnosis when the provider gives insufficient information.
+
+### General and network
+
+| Code | Human-readable message | Recovery |
+|---|---|---|
+| NET_OFFLINE | You're offline. Connect to the internet and try again. | Retry; keep drafts. |
+| NET_TIMEOUT | The request took too long. It may still have reached the service. | Retry only safe reads; verify uncertain writes first. |
+| NET_SERVICE_UNAVAILABLE | The service is temporarily unavailable. | Retry with bounded backoff. |
+| NET_TLS_ERROR | A secure connection could not be established. | Check connection and device time; do not bypass security. |
+| REQUEST_CANCELLED | You stopped this request. | Keep partial output labeled incomplete. |
+| UNKNOWN_ERROR | Something went wrong. We couldn't determine the cause. | Retry or view sanitized details. |
+
+### Providers, models, and usage
+
+| Code | Human-readable message | Recovery |
+|---|---|---|
+| PROVIDER_KEY_INVALID | The provider rejected this key. Check it or add a different one. | Edit key. |
+| PROVIDER_AUTH_UNKNOWN | The provider couldn't verify this key. The reason is unclear. | Retry or view safe details. |
+| PROVIDER_ACCESS_DENIED | Your account or key doesn't have permission for this request. | Check provider account and selected model. |
+| PROVIDER_RATE_LIMITED | The provider's usage limit was reached. | Show retry time if reported; wait or choose another model explicitly. |
+| PROVIDER_BILLING_REQUIRED | This request needs billing or credits, according to the provider. | Open provider dashboard; no silent paid fallback. |
+| PROVIDER_MODEL_UNAVAILABLE | This model couldn't be used right now. | Retry or select another model. |
+| PROVIDER_CAPABILITY_UNSUPPORTED | This model doesn't support the requested feature, or support could not be confirmed. | Choose a supported model or proceed without it. |
+| PROVIDER_CATALOG_UNAVAILABLE | We couldn't refresh the model list. | Retry; show dated cached results if available. |
+| PROVIDER_RESPONSE_INVALID | The provider returned a response the app couldn't understand. | Retry; offer sanitized diagnostics. |
+| CONTEXT_TOO_LARGE | This conversation is too large for the selected model. | Offer summary, remove attachments, or choose a model with sufficient context. |
+| APP_BUDGET_REACHED | This request would exceed the app's configured budget or safety threshold. | Adjust budget or cancel; explain estimates. |
+| USAGE_UNAVAILABLE | This provider didn't supply the requested usage or limit information. | Show app-recorded figures or dashboard link. |
+
+### Files and research
+
+| Code | Human-readable message | Recovery |
+|---|---|---|
+| FILE_PERMISSION_EXPIRED | The app no longer has access to this file. | Select it again. |
+| FILE_NOT_FOUND | The file was moved, deleted, or is unavailable. | Choose another file. |
+| FILE_UNSUPPORTED | This file type can't be edited safely in this app. | Open another supported file. |
+| FILE_TOO_LARGE | This file is too large to process safely. | Choose a smaller file or selection. |
+| FILE_CONFLICT | The file changed since it was opened. | Reload, save a copy, or review before overwriting. |
+| FILE_READ_ONLY | The file can be read but not saved. | Save a copy or choose a writable destination. |
+| FILE_SAVE_FAILED | The changes weren't confirmed saved. | Retry safely or save a copy. |
+| WEB_SEARCH_NOT_CONFIGURED | Web search isn't set up. You can still provide a public link to read. | Configure an available search source. |
+| WEB_SEARCH_FAILED | Search couldn't be completed. | Retry or provide links. |
+| WEB_PAGE_BLOCKED | This page doesn't allow access or needs a sign-in. | Open it in a browser or provide another source. |
+| WEB_PAGE_UNREADABLE | We couldn't extract enough text from this page. | Open the page or use another source. |
+| WEB_UNSAFE_ADDRESS | This address can't be opened by the research tool. | Provide a public HTTP or HTTPS URL. |
+| WEB_SOURCE_UNVERIFIED | We couldn't verify this claim from the available sources. | Show source gaps; do not invent facts. |
+
+### Connectors, approvals, and tasks
+
+| Code | Human-readable message | Recovery |
+|---|---|---|
+| CONNECTOR_NOT_CONNECTED | Connect this service before using it. | Open connector settings. |
+| CONNECTOR_CONFIG_MISSING | This service isn't configured correctly for this app. | Show developer setup guidance without secrets. |
+| CONNECTOR_AUTH_EXPIRED | Your connection expired. | Reconnect. |
+| CONNECTOR_PERMISSION_DENIED | The service didn't grant access to this action or item. | Review access or choose another item. |
+| CONNECTOR_SCOPE_RESTRICTED | Google approval or additional authorization is required for this access. | Explain review/setup status. |
+| CONNECTOR_ITEM_NOT_FOUND | This item was moved, deleted, or is inaccessible. | Refresh or select another item. |
+| CONNECTOR_WRITE_CONFLICT | The item changed before the edit was applied. | Reload and review the proposed change. |
+| CONNECTOR_WRITE_UNKNOWN | We couldn't confirm whether the action completed. | Check the service before retrying; do not duplicate. |
+| APPROVAL_REQUIRED | Review and approve this action before it runs. | Show full proposal. |
+| APPROVAL_REJECTED | This action was not approved, so nothing was changed. | Revise or cancel. |
+| APPROVAL_EXPIRED | The approval expired before the action could run. | Review and approve again. |
+| TASK_TIME_AMBIGUOUS | We need a date, time, or time zone to schedule this. | Ask a specific question. |
+| TASK_PERMISSION_REVOKED | The scheduled task no longer has the access it needs. | Reconnect and review authorization. |
+| TASK_DELAYED | Android delayed this task. It may run later according to your settings. | Show next action and missed-run policy. |
+| TASK_MISSED | This task didn't run at the scheduled time. | Follow approved policy or ask the user. |
+| TASK_FAILED | The task ran but couldn't finish. | Show safe details and next steps. |
+| TASK_RESULT_UNKNOWN | We couldn't confirm whether the external action completed. | Check the service before retrying. |
+| MEMORY_SAVE_FAILED | We couldn't save this memory. | Retry; do not pretend it was saved. |
+
+Map provider-specific errors conservatively; do not treat every 429 as permanent exhaustion or every 403 as an invalid key. Preserve the user's message and task state when an error occurs.
+
+## 10. Reliability, security, and privacy requirements
+
+- Use encrypted, platform-protected storage for provider keys and OAuth tokens; use strong transport security and validate server identities. Never hardcode shared secrets in the app.
+- Keep secrets out of model prompts, logs, screenshots generated by the app, analytics, exports, backups, and crash reporting. Be explicit about what can and cannot be protected against a compromised device.
+- Request only the permissions necessary for a feature when that feature is used. Show why before launching the system prompt.
+- Use least-privilege connector scopes and expose the actual scope to users.
+- Use bounded timeouts, exponential backoff with provider guidance for safe requests, cancellation, and network-aware scheduling. Do not retry non-idempotent writes blindly.
+- Keep a durable action record and reconcile ambiguous outcomes. For message drafting, identify existing drafts before retrying.
+- Verify file revisions or relevant state before applying changes. Preview all external writes.
+- Include sane storage, upload, parsing, response-length, and research limits. Avoid reading huge files or pages into memory without bounds.
+- Protect against malicious tool output and prompt injection using enforceable code-level permission checks, not only prompt wording.
+- Implement secure database migrations, startup recovery, interrupted-stream handling, and task resumption without duplicate side effects.
+- Respect Android lifecycle and background limits. Avoid holding a permanent wake lock as a default solution. Explain battery and data costs.
+- Provide accurate privacy disclosures about each AI/search provider and Google data use; do not claim on-device-only processing when cloud providers receive content.
+- Plan for local data loss on uninstall, device failure, or lack of backup; present export options without exposing credentials.
+
+## 11. Key user journeys and acceptance criteria
+
+### Journey A: Connect a model and chat
+
+A user installs the app, adds a Groq key, sees the current model catalog, selects one listed model, optionally runs a small test, starts a chat, and sees a real streamed or complete answer. Closing and reopening preserves the conversation. An invalid key, rate limit, and network failure show distinct actionable errors. No other model is tested automatically.
+
+### Journey B: Switch models
+
+A user connects OpenRouter and Gemini, then switches models between turns. The app sends appropriate locally stored conversation context to the new provider and retains the original history. If capabilities or context size differ, it warns before sending. No silent use of a paid fallback.
+
+### Journey C: Research and edit a text file
+
+A user selects a TXT file describing provider limits. The agent identifies claims requiring verification, uses an available research source or asks for URLs, reads source pages when possible, and proposes a precise diff with citations. The user reviews and approves. The app detects file changes and write failures, preserves a recovery path, and truthfully reports what was and was not verified or saved.
+
+### Journey D: Create a Gmail draft
+
+A user connects a permitted Gmail test account, asks for the latest email and a suggested reply. The app retrieves the correct message, shows the email identity and proposed reply, asks for approval, and creates a real draft in the proper Gmail thread. User requests a change; the app previews and updates the draft after approval. The app never sends it. Missing OAuth scopes or Google review prerequisites are reported honestly.
+
+### Journey E: Daily Gmail review
+
+A user approves a bounded schedule and rules to classify recent incoming messages, skip likely OTP/verification/promotional mail, and draft replies to likely client messages. A real device run demonstrates one draft per eligible message, records skipped/uncertain results, and does not send. Re-running does not create duplicates. The task shows best-effort timing and honest outcomes for offline, revoked permission, force-stop, and a missed run.
+
+### Journey F: Google productivity
+
+A user selects an authorized Drive file, Google Doc, Sheet, or Calendar and asks for a supported action. Read operations show actual content. Proposed edits show exact destination and changes; applying requires approval. Scope and version conflicts are respected. No action claims success before the API confirms it.
+
+## 12. Validation and release quality
+
+Build a real installable application, not a static mockup. Before calling the release complete, execute and report relevant checks:
+
+- Core logic: provider adapters, schema validation, model status, context handling, memory retrieval, scheduling rules, and error mapping.
+- Security: no secrets in logs or exports; untrusted webpage/email cannot authorize a tool; OAuth state and token handling; unsafe URL blocking; no hidden sending.
+- UI: accessible labels and contrast, screen-reader flow, large text, light/dark themes, rotation, narrow/wide screens, empty/loading/error states, and functioning navigation.
+- Provider behavior: invalid/valid keys, empty and stale catalogs, unsupported models, rate limits, interrupted streams, and known token usage. Use mocks in tests only, clearly separated from production builds.
+- File behavior: permission revoked, read-only, file modified elsewhere, malformed encoding, failed save, large file, and process interruption.
+- Gmail and Google services: real authorized test account where credentials and consent are available; correct scopes, thread metadata, real draft creation and edit, no sending, duplicate prevention, expired/revoked tokens, and uncertain write recovery.
+- Scheduler: screen off, background restrictions, offline, restart, missed policy, time-zone changes, duplicate suppression, and force-stop limitations; do not claim success for scenarios not actually exercised.
+- Research: source failure, blocked pages, citations that match actual returned sources, conflicting sources, and pages attempting prompt injection.
+- Check for crashes, regressions, memory leaks, and accidental sensitive-data persistence. Fix discovered defects, and document any remaining release blockers honestly.
+
+If real credentials, a configured Google OAuth project, review approval, or physical devices are unavailable in the development environment, complete the production implementation and automated tests that are possible, give exact setup instructions, and explicitly mark the external integration as **not yet verified in this environment**. Do not mark it as working, and do not replace it with a simulated production connector.
+
+## 13. Delivery instructions
+
+1. Review this specification and create a concise implementation plan and design system before coding.
+2. Implement the app incrementally in a clean, modular structure. All items in the included scope are required; do not leave nonfunctional placeholders or 'coming soon' screens.
+3. Run the available tests and build checks; fix failures and exercise real integrations where credentials and permissions are supplied.
+4. Deliver the app project, build/run instructions, Google OAuth setup and verification prerequisites, search-provider setup, a privacy/data-flow summary, and an honest test report distinguishing verified, simulated test-only, blocked, and unverified behavior.
+5. Report actual platform limitations and any release blocker instead of asserting impossible guarantees. Do not ask the user to paste real credentials into the IDE conversation; enter them through the app or a secure local setup mechanism.
